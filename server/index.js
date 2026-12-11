@@ -643,6 +643,29 @@ const server = createServer(async (request, response) => {
     sendJson(response, 200, { status: 'ok', database: 'sqlite' });
     return;
   }
+  if (url.pathname === '/api/admin/reset-all' && request.method === 'POST') {
+    const configuredToken = process.env.DATA_RESET_TOKEN;
+    const suppliedToken = request.headers['x-reset-token'];
+    if (!configuredToken || typeof suppliedToken !== 'string' ||
+      suppliedToken.length !== configuredToken.length ||
+      !timingSafeEqual(Buffer.from(suppliedToken), Buffer.from(configuredToken))) {
+      sendJson(response, 403, { error: 'Reset access denied.' });
+      return;
+    }
+    try {
+      database.exec('BEGIN');
+      database.exec('DELETE FROM auth_sessions');
+      database.exec('DELETE FROM auth_users');
+      database.exec('DELETE FROM app_metadata');
+      for (const collection of collections) database.exec(`DELETE FROM ${collection}`);
+      database.exec('COMMIT');
+      sendJson(response, 200, { cleared: true });
+    } catch (error) {
+      try { database.exec('ROLLBACK'); } catch {}
+      sendJson(response, 500, { error: 'Could not clear the CRM database.' });
+    }
+    return;
+  }
   if (url.pathname === '/api/auth/session' && request.method === 'GET') {
     const user = getAuthenticatedUser(request);
     sendJson(response, 200, user
